@@ -346,15 +346,19 @@ struct InstalledAppItem: View {
                 showSetupNeeded = true
             }
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 ZStack(alignment: .topTrailing) {
                     LocalAppIcon(iconURL: app.iconURL)
                     if newVersion != nil {
                         Circle().fill(Color.red).frame(width: 12, height: 12).offset(x: 4, y: -4)
                     }
                 }
-                Text(app.name).font(.caption).lineLimit(2).frame(height: 35, alignment: .top)
-                if let _ = newVersion {
+                Text(app.name)
+                    .font(.caption)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .frame(minHeight: 16, alignment: .top)
+                if newVersion != nil {
                     Button {
                         viewModel.searchText = app.bundleID
                         selectedTab = 0
