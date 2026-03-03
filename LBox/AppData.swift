@@ -36,7 +36,6 @@ enum RepoSortOption: String, CaseIterable, Identifiable {
 }
 
 struct AppItem: Codable, Identifiable, Hashable, Sendable {
-    // Modified ID to include sourceRepoName for uniqueness
     var id: String {
         if let repo = sourceRepoName {
             return "\(repo)|\(downloadURL)"
@@ -115,14 +114,13 @@ struct AppItem: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
-// Represents an installed .app in the Applications folder
 struct LocalApp: Identifiable, Hashable {
     var id: String { url.path }
     let name: String
     let bundleID: String
     let version: String?
     let url: URL
-    let iconURL: URL? // Local file URL to the icon if found
+    let iconURL: URL?
 }
 
 struct MetaData: Codable, Sendable {
@@ -155,7 +153,6 @@ struct ExportableRepo: Codable {
         if onlyEnabled { self.isEnabled = nil } else { self.isEnabled = repo.isEnabled }
         self.repoListURL = repo.repoListURL
         
-        // If this is a remote folder (has repoListURL), do not include children in export
         if repo.repoListURL != nil {
             self.children = nil
         } else if let kids = repo.children {
@@ -183,7 +180,6 @@ struct ExportableRepo: Codable {
     func toSavedRepo() -> SavedRepo {
         let enabled = isEnabled ?? true
         if repoListURL != nil || children != nil {
-            // If it has children or is a remote folder
             let mappedChildren = children?.map { $0.toSavedRepo() } ?? []
             var folder = SavedRepo(folderName: name, children: mappedChildren, repoListURL: repoListURL)
             folder.isEnabled = enabled
@@ -202,12 +198,8 @@ struct SavedRepo: Codable, Identifiable, Hashable, Sendable {
     var isEnabled: Bool
     var children: [SavedRepo]?
     var appCount: Int = 0
-    
-    var repoListURL: URL? // URL for subscription folder source
-    
-    // Cache the apps to persist between launches
+    var repoListURL: URL?
     var cachedApps: [AppItem]? = nil
-    
     var fetchStatus: RepoFetchStatus = .idle
     
     var isFolder: Bool { children != nil }
@@ -221,7 +213,6 @@ struct SavedRepo: Codable, Identifiable, Hashable, Sendable {
         }
     }
     
-    // Counts the number of repos (leaves) inside recursively
     var totalRepoCount: Int {
         if let children = children {
             return children.reduce(0) { $0 + $1.totalRepoCount }
@@ -258,13 +249,25 @@ struct SavedRepo: Codable, Identifiable, Hashable, Sendable {
     }
     
     init(url: URL, name: String? = nil, iconURL: String? = nil, isEnabled: Bool = true, appCount: Int = 0) {
-        self.id = url.absoluteString; self.url = url; self.name = name ?? "Unknown"; self.iconURL = iconURL; self.isEnabled = isEnabled; self.children = nil; self.appCount = appCount
+        self.id = url.absoluteString
+        self.url = url
+        self.name = name ?? "Unknown"
+        self.iconURL = iconURL
+        self.isEnabled = isEnabled
+        self.children = nil
+        self.appCount = appCount
         self.repoListURL = nil
         self.cachedApps = nil
     }
     
     init(folderName: String, children: [SavedRepo] = [], repoListURL: URL? = nil) {
-        self.id = UUID().uuidString; self.name = folderName; self.url = nil; self.iconURL = nil; self.isEnabled = true; self.children = children; self.appCount = 0
+        self.id = UUID().uuidString
+        self.name = folderName
+        self.url = nil
+        self.iconURL = nil
+        self.isEnabled = true
+        self.children = children
+        self.appCount = 0
         self.repoListURL = repoListURL
         self.cachedApps = nil
     }
@@ -287,23 +290,34 @@ struct SavedRepo: Codable, Identifiable, Hashable, Sendable {
     
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(id, forKey: .id); try container.encode(name, forKey: .name); try container.encode(url, forKey: .url)
-        try container.encode(iconURL, forKey: .iconURL); try container.encode(isEnabled, forKey: .isEnabled)
-        try container.encode(children, forKey: .children); try container.encode(appCount, forKey: .appCount)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(url, forKey: .url)
+        try container.encode(iconURL, forKey: .iconURL)
+        try container.encode(isEnabled, forKey: .isEnabled)
+        try container.encode(children, forKey: .children)
+        try container.encode(appCount, forKey: .appCount)
         try container.encode(cachedApps, forKey: .cachedApps)
         try container.encode(repoListURL, forKey: .repoListURL)
     }
     
     func hash(into hasher: inout Hasher) {
-        hasher.combine(id); hasher.combine(name); hasher.combine(url); hasher.combine(iconURL)
-        hasher.combine(isEnabled); hasher.combine(children); hasher.combine(appCount); hasher.combine(fetchStatus)
+        hasher.combine(id)
+        hasher.combine(name)
+        hasher.combine(url)
+        hasher.combine(iconURL)
+        hasher.combine(isEnabled)
+        hasher.combine(children)
+        hasher.combine(appCount)
+        hasher.combine(fetchStatus)
         hasher.combine(repoListURL)
     }
     
     static func == (lhs: SavedRepo, rhs: SavedRepo) -> Bool {
-        return lhs.id == rhs.id && lhs.name == rhs.name && lhs.url == rhs.url && lhs.iconURL == rhs.iconURL &&
-               lhs.isEnabled == rhs.isEnabled && lhs.children == rhs.children && lhs.appCount == rhs.appCount && lhs.fetchStatus == rhs.fetchStatus &&
-               lhs.repoListURL == rhs.repoListURL
+        return lhs.id == rhs.id && lhs.name == rhs.name && lhs.url == rhs.url &&
+               lhs.iconURL == rhs.iconURL && lhs.isEnabled == rhs.isEnabled &&
+               lhs.children == rhs.children && lhs.appCount == rhs.appCount &&
+               lhs.fetchStatus == rhs.fetchStatus && lhs.repoListURL == rhs.repoListURL
     }
 }
 
@@ -325,15 +339,10 @@ class AppStoreViewModel: ObservableObject {
     @Published var isLoading = false
     @Published var selectedRepoID: String? = nil
     
-    // Updates
-    @Published var availableUpdates: [String: String] = [:] // BundleID -> Latest Version
+    @Published var availableUpdates: [String: String] = [:]
     
-    // Sort Options
-    @Published var appSortOrder: AppSortOption = .name {
-        didSet {
-            // Trigger async refresh when sort changes
-            Task { await refreshDisplayApps() }
-        }
+    @Published var appSortOrder: AppSortOption = .date {
+        didSet { Task { await refreshDisplayApps() } }
     }
     @Published var repoSortOrder: RepoSortOption = .standard {
         didSet {
@@ -341,8 +350,6 @@ class AppStoreViewModel: ObservableObject {
             sortRepos()
         }
     }
-    
-    // NEW: Strict Grouping Setting to separate apps by source/details
     @Published var strictGrouping: Bool = true {
         didSet {
             UserDefaults.standard.set(strictGrouping, forKey: "kStrictGrouping")
@@ -350,19 +357,27 @@ class AppStoreViewModel: ObservableObject {
         }
     }
     
-    // Track fetch progress
     @Published var fetchProgress: Int = 0
     @Published var fetchTotal: Int = 0
-    
     @Published var filteredApps: [AppItem] = []
+    
     private var cancellables = Set<AnyCancellable>()
     
-    @Published var isAutoUnzipEnabled: Bool = false { didSet { UserDefaults.standard.set(isAutoUnzipEnabled, forKey: "kAutoUnzipEnabled") } }
+    @Published var isAutoUnzipEnabled: Bool = false {
+        didSet { UserDefaults.standard.set(isAutoUnzipEnabled, forKey: "kAutoUnzipEnabled") }
+    }
     private let kSavedReposKey = "kSavedReposKey"
     
+    // MARK: - Pagination
+    private let pageSize = 30
+    @Published var visibleAppCount: Int = 30
+
+    // MARK: - Batched merge state
+    private var pendingMergeApps: [AppItem] = []
+    private var mergeTask: Task<Void, Never>? = nil
+
     // MARK: - Persistence Path
     private var reposFileURL: URL {
-        // Use Application Support so it isn't visible in user's Documents/Downloads
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("repos.json")
     }
@@ -373,26 +388,37 @@ class AppStoreViewModel: ObservableObject {
            let option = RepoSortOption(rawValue: storedSort) {
             self.repoSortOrder = option
         }
-        
-        // Initialize Strict Grouping (Default to true)
         if UserDefaults.standard.object(forKey: "kStrictGrouping") != nil {
             self.strictGrouping = UserDefaults.standard.bool(forKey: "kStrictGrouping")
         } else {
             self.strictGrouping = true
         }
-        
         loadRepos()
         setupSearchSubscription()
     }
     
+    // MARK: - Pagination helpers
+
+    var pagedApps: [AppItem] { Array(displayApps.prefix(visibleAppCount)) }
+
+    func loadNextPage() {
+        guard visibleAppCount < displayApps.count else { return }
+        visibleAppCount = min(visibleAppCount + pageSize, displayApps.count)
+    }
+
+    func resetPagination() {
+        visibleAppCount = pageSize
+    }
+
     private func setupSearchSubscription() {
         Publishers.CombineLatest3(
             $searchText.debounce(for: .milliseconds(300), scheduler: DispatchQueue.main),
-            $displayApps,
+            $displayApps.debounce(for: .milliseconds(200), scheduler: DispatchQueue.main),
             $selectedRepoID
         )
         .receive(on: DispatchQueue.global(qos: .userInitiated))
-        .map { (text, apps, repoID) -> [AppItem] in
+        .map { [weak self] (text, apps, repoID) -> [AppItem] in
+            guard let self = self else { return [] }
             let appsFromRepo = (repoID == nil) ? apps : apps.filter { $0.sourceRepoName == repoID }
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return appsFromRepo
@@ -404,23 +430,22 @@ class AppStoreViewModel: ObservableObject {
             }
         }
         .receive(on: DispatchQueue.main)
-        .assign(to: &$filteredApps)
+        .sink { [weak self] apps in
+            self?.filteredApps = apps
+            self?.resetPagination()
+        }
+        .store(in: &cancellables)
     }
     
     // MARK: - Update Logic
     
     func checkForUpdates(installedApps: [LocalApp]) {
         Task {
-            // Flatten all enabled apps from repos
             let allStoreApps = getEnabledLeafRepos().flatMap { $0.cachedApps ?? [] }
-            
-            // Group store apps by Bundle ID and find latest version
-            var latestStoreVersions: [String: String] = [:] // BundleID : Version
-            
+            var latestStoreVersions: [String: String] = [:]
             for app in allStoreApps {
                 let bid = app.bundleIdentifier
                 if bid.isEmpty || bid == "unknown" { continue }
-                
                 if let currentBest = latestStoreVersions[bid] {
                     if compareVersions(app.version, currentBest) == .orderedDescending {
                         latestStoreVersions[bid] = app.version
@@ -429,8 +454,6 @@ class AppStoreViewModel: ObservableObject {
                     latestStoreVersions[bid] = app.version
                 }
             }
-            
-            // Compare with installed apps
             var newUpdates: [String: String] = [:]
             for installed in installedApps {
                 guard let currentVer = installed.version else { continue }
@@ -440,11 +463,8 @@ class AppStoreViewModel: ObservableObject {
                     }
                 }
             }
-            
             let finalUpdates = newUpdates
-            await MainActor.run {
-                self.availableUpdates = finalUpdates
-            }
+            await MainActor.run { self.availableUpdates = finalUpdates }
         }
     }
     
@@ -456,50 +476,36 @@ class AppStoreViewModel: ObservableObject {
     
     func loadRepos() {
         let fileManager = FileManager.default
-        
-        // 0. Migration from Documents (Visible to User) -> Application Support (Hidden)
         let documentsURL = fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("repos.json")
-            
         if fileManager.fileExists(atPath: documentsURL.path) {
             do {
                 print("Migrating repos.json to Application Support...")
                 let destFolder = reposFileURL.deletingLastPathComponent()
                 try fileManager.createDirectory(at: destFolder, withIntermediateDirectories: true)
-                
-                // If destination exists for some reason, remove it
                 if fileManager.fileExists(atPath: reposFileURL.path) {
                     try fileManager.removeItem(at: reposFileURL)
                 }
-                
                 try fileManager.moveItem(at: documentsURL, to: reposFileURL)
             } catch {
                 print("Migration failed: \(error)")
             }
         }
-        
-        // 1. Try loading from File (Application Support)
         if let data = try? Data(contentsOf: reposFileURL),
            let decoded = try? JSONDecoder().decode([SavedRepo].self, from: data) {
             savedRepos = decoded
             sortRepos()
             return
         }
-        
-        // 2. Migration: Try loading from UserDefaults (Legacy)
         if let data = UserDefaults.standard.data(forKey: kSavedReposKey),
            let decoded = try? JSONDecoder().decode([SavedRepo].self, from: data) {
             print("Migrating repos from UserDefaults to File...")
             savedRepos = decoded
             sortRepos()
-            // Save to new file location
             saveRepos()
-            // Clean up old storage
             UserDefaults.standard.removeObject(forKey: kSavedReposKey)
             return
         }
-        
-        // 3. Fallback
         resetReposToDefault()
     }
     
@@ -604,10 +610,10 @@ class AppStoreViewModel: ObservableObject {
             func insert(_ nodes: inout [SavedRepo]) -> Bool {
                 for i in 0..<nodes.count {
                     if nodes[i].id == pid {
-                       if nodes[i].repoListURL != nil { return false } // Cannot add repo manually to remote folder
-                       if nodes[i].children == nil { nodes[i].children = [] }
-                       nodes[i].children?.append(newRepo)
-                       return true
+                        if nodes[i].repoListURL != nil { return false }
+                        if nodes[i].children == nil { nodes[i].children = [] }
+                        nodes[i].children?.append(newRepo)
+                        return true
                     }
                     if nodes[i].isFolder { if insert(&nodes[i].children!) { return true } }
                 }
@@ -625,12 +631,10 @@ class AppStoreViewModel: ObservableObject {
             func insert(_ nodes: inout [SavedRepo]) -> Bool {
                 for i in 0..<nodes.count {
                     if nodes[i].id == pid {
-                        // Cannot add folder manually to a remote folder
-                       if nodes[i].repoListURL != nil { return false }
-                       
-                       if nodes[i].children == nil { nodes[i].children = [] }
-                       nodes[i].children?.append(folder)
-                       return true
+                        if nodes[i].repoListURL != nil { return false }
+                        if nodes[i].children == nil { nodes[i].children = [] }
+                        nodes[i].children?.append(folder)
+                        return true
                     }
                     if nodes[i].isFolder { if insert(&nodes[i].children!) { return true } }
                 }
@@ -639,8 +643,6 @@ class AppStoreViewModel: ObservableObject {
             _ = insert(&savedRepos)
         } else { savedRepos.append(folder) }
         saveRepos()
-        
-        // If it's a remote folder, fetch immediately AND fetch its apps
         if let _ = repoListURL {
             Task { await fetchRemoteFolderList(folderID: folder.id, fetchApps: true) }
         }
@@ -682,7 +684,7 @@ class AppStoreViewModel: ObservableObject {
             func insert(_ nodes: inout [SavedRepo]) -> Bool {
                 for i in 0..<nodes.count {
                     if nodes[i].id == targetId {
-                        if nodes[i].repoListURL != nil { return false } // Block move to remote folder
+                        if nodes[i].repoListURL != nil { return false }
                         if nodes[i].children == nil { nodes[i].children = [] }
                         nodes[i].children?.append(item)
                         return true
@@ -723,9 +725,8 @@ class AppStoreViewModel: ObservableObject {
         func collect(_ nodes: [SavedRepo]) -> [SavedRepo] {
             var res: [SavedRepo] = []
             for node in nodes {
-                if node.id == excludingId { continue } // Can't move into itself
+                if node.id == excludingId { continue }
                 if node.isFolder {
-                    // Can't move into remote folder
                     if node.repoListURL == nil {
                         res.append(node)
                         if let children = node.children { res.append(contentsOf: collect(children)) }
@@ -742,13 +743,9 @@ class AppStoreViewModel: ObservableObject {
             nodes.sort { (lhs, rhs) -> Bool in
                 if lhs.isFolder && !rhs.isFolder { return true }
                 if !lhs.isFolder && rhs.isFolder { return false }
-                
-                // If sort order is name, we sort purely by name
                 if repoSortOrder == .name {
                     return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
                 }
-                
-                // Default: allow manual ordering / insertion order (stable)
                 return false
             }
             for i in 0..<nodes.count { if nodes[i].isFolder { sort(&nodes[i].children!) } }
@@ -759,18 +756,16 @@ class AppStoreViewModel: ObservableObject {
     func saveRepos() {
         sortRepos()
         let snapshot = savedRepos
-        
-        // Use synchronous file write to ensure data persistence immediately.
-        // UserDefaults had size limits and async issues causing data loss.
-        do {
-            let data = try JSONEncoder().encode(snapshot)
-            // Ensure directory exists
-            let folder = reposFileURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            
-            try data.write(to: reposFileURL, options: .atomic)
-        } catch {
-            print("Failed to save repos to file: \(error)")
+        let fileURL = reposFileURL
+        Task.detached(priority: .utility) {
+            do {
+                let data = try JSONEncoder().encode(snapshot)
+                let folder = fileURL.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                try data.write(to: fileURL, options: .atomic)
+            } catch {
+                print("Failed to save repos to file: \(error)")
+            }
         }
     }
     
@@ -805,7 +800,6 @@ class AppStoreViewModel: ObservableObject {
     }
     
     func resetReposToDefault() {
-        // Set default repos to a remote folder list
         if let url = URL(string: "https://lolendor.github.io/LBox/default_repos.csv") {
             let folder = SavedRepo(folderName: "Recommended", repoListURL: url)
             savedRepos = [folder]
@@ -817,31 +811,25 @@ class AppStoreViewModel: ObservableObject {
     func fetchRemoteFolderList(folderID: String, fetchApps: Bool = false) async {
         guard let folder = getRepo(folderID), let listURL = folder.repoListURL else { return }
         updateRepoStatus(id: folderID, status: .loading)
-        
         do {
             let (data, _) = try await URLSession.shared.data(from: listURL)
             guard let string = String(data: data, encoding: .utf8) else { throw URLError(.cannotDecodeContentData) }
             let lines = string.components(separatedBy: .newlines)
-            
             var newChildren: [SavedRepo] = []
             let existingKids = folder.children ?? []
-            
             for line in lines {
                 let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
-                     let fixed = (!trimmed.lowercased().hasPrefix("http") ? "https://" + trimmed : trimmed)
-                     if let u = URL(string: fixed) {
-                        // Attempt to preserve state (cache, names, enabled) if it existed before
+                    let fixed = (!trimmed.lowercased().hasPrefix("http") ? "https://" + trimmed : trimmed)
+                    if let u = URL(string: fixed) {
                         if let existing = existingKids.first(where: { $0.url?.absoluteString == u.absoluteString }) {
-                             newChildren.append(existing)
+                            newChildren.append(existing)
                         } else {
                             newChildren.append(SavedRepo(url: u))
                         }
-                     }
+                    }
                 }
             }
-            
-            // Inline update
             func updateChildren(id: String, children: [SavedRepo]) {
                 func scan(_ nodes: inout [SavedRepo]) {
                     for i in 0..<nodes.count {
@@ -855,53 +843,37 @@ class AppStoreViewModel: ObservableObject {
                 }
                 scan(&savedRepos)
             }
-            
-            // Update the structure only
             if !newChildren.isEmpty {
-                 await MainActor.run {
-                     updateChildren(id: folderID, children: newChildren)
-                 }
+                await MainActor.run { updateChildren(id: folderID, children: newChildren) }
             }
-            
-            // If explicitly asked (e.g. addFolder), fetch the apps for these children now.
-            // fetchAllRepos passes false to avoid double-fetching.
             if fetchApps {
                 let childrenToFetch = newChildren.filter { $0.url != nil && $0.isEnabled }
                 await withTaskGroup(of: Void.self) { group in
                     for child in childrenToFetch {
-                        group.addTask {
-                            await self.fetchRepo(id: child.id, saveAfter: false)
-                        }
+                        group.addTask { await self.fetchRepo(id: child.id, saveAfter: false) }
                     }
                 }
                 saveRepos()
                 await refreshDisplayApps()
             }
-            
         } catch {
             print("Remote folder fetch error: \(error)")
-            await MainActor.run {
-                updateRepoStatus(id: folderID, status: .error(error.localizedDescription))
-            }
+            await MainActor.run { updateRepoStatus(id: folderID, status: .error(error.localizedDescription)) }
         }
     }
     
     func fetchRepo(id: String, saveAfter: Bool = true) async {
         guard let repo = getRepo(id), let url = repo.url else { return }
         updateRepoStatus(id: id, status: .loading)
-        
         do {
             var request = URLRequest(url: url)
             request.cachePolicy = .reloadIgnoringLocalCacheData
             let (data, _) = try await URLSession.shared.data(for: request)
-            
-            // Offload decoding to background thread
             let (decoded, apps) = try await Task.detached {
                 let decoded = try JSONDecoder().decode(RepoResponse.self, from: data)
                 let apps = decoded.apps.map { var app = $0; app.sourceRepoName = decoded.name; return app }
                 return (decoded, apps)
             }.value
-            
             var updatedRepo = repo
             updatedRepo.name = decoded.name
             if let bestIcon = decoded.bestIconURL { updatedRepo.iconURL = bestIcon }
@@ -909,22 +881,99 @@ class AppStoreViewModel: ObservableObject {
             updatedRepo.fetchStatus = .success
             updatedRepo.cachedApps = apps
             updateNode(updatedRepo)
+            // Queue for batched merge instead of merging immediately
+            await mergeAppsIntoDisplay(apps)
         } catch {
             print("Failed to fetch \(url): \(error)")
-            var failed = repo; failed.isEnabled = false; failed.fetchStatus = .error(error.localizedDescription)
+            var failed = repo
+            failed.isEnabled = false
+            failed.fetchStatus = .error(error.localizedDescription)
             updateNode(failed)
         }
-        
-        // Conditionally save
-        if saveAfter {
-            saveRepos()
+        if saveAfter { saveRepos() }
+    }
+
+    // MARK: - Batched incremental merge
+
+    private func mergeAppsIntoDisplay(_ newApps: [AppItem]) async {
+        guard !newApps.isEmpty else { return }
+
+        pendingMergeApps.append(contentsOf: newApps)
+
+        mergeTask?.cancel()
+        mergeTask = Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: 150_000_000) // 150 ms
+            guard !Task.isCancelled else { return }
+
+            let batch = self.pendingMergeApps
+            self.pendingMergeApps = []
+            guard !batch.isEmpty else { return }
+            await self._flushMerge(batch)
         }
     }
-    
+
+    private func _flushMerge(_ newApps: [AppItem]) async {
+        let sortOrder = self.appSortOrder
+        let isStrict = self.strictGrouping
+
+        let (updatedVariants, updatedDisplay) = await Task.detached(priority: .userInitiated) {
+            [existingVariants = self.allAppsByVariant,
+             existingDisplay  = self.displayApps] in
+
+            var variants = existingVariants
+
+            for app in newApps {
+                let key = AppStoreViewModel.generateGroupingKey(for: app, strict: isStrict)
+                var bucket = variants[key] ?? []
+                if let idx = bucket.firstIndex(where: { $0.id == app.id }) {
+                    bucket[idx] = app
+                } else {
+                    bucket.append(app)
+                }
+                variants[key] = bucket
+            }
+
+            var display = existingDisplay
+            let keysToRebuild = Set(newApps.map {
+                AppStoreViewModel.generateGroupingKey(for: $0, strict: isStrict)
+            })
+
+            for key in keysToRebuild {
+                guard let bucket = variants[key] else { continue }
+                let representative = bucket.sorted {
+                    let c = $0.version.compare($1.version, options: .numeric)
+                    if c != .orderedSame { return c == .orderedDescending }
+                    return ($0.versionDate ?? "") > ($1.versionDate ?? "")
+                }.first!
+
+                if let idx = display.firstIndex(where: {
+                    AppStoreViewModel.generateGroupingKey(for: $0, strict: isStrict) == key
+                }) {
+                    display[idx] = representative
+                } else {
+                    display.append(representative)
+                }
+            }
+
+            display.sort { lhs, rhs in
+                switch sortOrder {
+                case .name: return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+                case .date: return (lhs.versionDate ?? "") > (rhs.versionDate ?? "")
+                case .size: return (lhs.size ?? 0) > (rhs.size ?? 0)
+                }
+            }
+
+            return (variants, display)
+        }.value
+
+        self.allAppsByVariant = updatedVariants
+        self.displayApps = updatedDisplay
+    }
+
     func fetchAllRepos() async {
         isLoading = true
-        
-        // 1. Update Remote Folders first
+
         func findRemoteFolders(_ nodes: [SavedRepo]) -> [SavedRepo] {
             var res: [SavedRepo] = []
             for node in nodes {
@@ -941,15 +990,23 @@ class AppStoreViewModel: ObservableObject {
                 }
             }
         }
-        
-        // 2. Update Leaf Repos
+
+        displayApps = []
+        allAppsByVariant = [:]
+        resetPagination()
+
         let leafRepos = getEnabledLeafRepos()
-        
+        var cachedApps: [AppItem] = []
+        for repo in leafRepos { if let cache = repo.cachedApps { cachedApps.append(contentsOf: cache) } }
+        if !cachedApps.isEmpty {
+            await processApps(cachedApps)
+        }
+
         fetchTotal = leafRepos.count
         fetchProgress = 0
-        
         for repo in leafRepos { updateRepoStatus(id: repo.id, status: .waiting) }
-        let semaphore = Semaphore(3)
+
+        let semaphore = Semaphore(6)
         await withTaskGroup(of: Void.self) { group in
             for repo in leafRepos {
                 group.addTask {
@@ -960,25 +1017,24 @@ class AppStoreViewModel: ObservableObject {
                 }
             }
         }
-        
-        // Save once at the end
+
+        mergeTask?.cancel()
+        mergeTask = nil
+        if !pendingMergeApps.isEmpty {
+            let remaining = pendingMergeApps
+            pendingMergeApps = []
+            await _flushMerge(remaining)
+        }
+
         saveRepos()
-        
-        await refreshDisplayApps()
         isLoading = false
     }
     
-    // Helper for consistent key generation across processes
     nonisolated static func generateGroupingKey(for app: AppItem, strict: Bool) -> String {
         if strict {
-            // Combine bundleID (or url) + name + repo + description to enforce strict separation
             let bid = (app.bundleIdentifier != "unknown" && !app.bundleIdentifier.isEmpty) ? app.bundleIdentifier : app.downloadURL
-            let name = app.name
-            let repo = app.sourceRepoName ?? ""
-            let desc = app.localizedDescription ?? ""
-            return "\(bid)|#|\(name)|#|\(repo)|#|\(desc)"
+            return "\(bid)|#|\(app.name)|#|\(app.sourceRepoName ?? "")|#|\(app.localizedDescription ?? "")"
         } else {
-            // Default grouping: Only Bundle Identifier matters
             if app.bundleIdentifier != "unknown" && !app.bundleIdentifier.isEmpty {
                 return app.bundleIdentifier
             }
@@ -991,64 +1047,43 @@ class AppStoreViewModel: ObservableObject {
         var allApps: [AppItem] = []
         for repo in enabled { if let cache = repo.cachedApps { allApps.append(contentsOf: cache) } }
         await processApps(allApps)
+        resetPagination()
     }
     
     private func processApps(_ apps: [AppItem]) async {
         let sortOrder = self.appSortOrder
-        let isStrict = self.strictGrouping // Capture for detached task
-        
-        // Offload heavy sorting/filtering to background
+        let isStrict = self.strictGrouping
         let (grouped, displayList) = await Task.detached(priority: .userInitiated) {
-            // Group using the helper
             let grouped = Dictionary(grouping: apps) { app in
                 AppStoreViewModel.generateGroupingKey(for: app, strict: isStrict)
             }
-            
             var representatives: [AppItem] = []
             for (_, versions) in grouped {
-                // Latest version based on version string comparison (or date)
                 if let latest = versions.sorted(by: {
-                    // Try numeric comparison first, fallback to date
-                    let v1 = $0.version
-                    let v2 = $1.version
-                    if v1 != v2 {
-                        return v1.compare(v2, options: .numeric) == .orderedDescending
-                    }
+                    let v1 = $0.version; let v2 = $1.version
+                    if v1 != v2 { return v1.compare(v2, options: .numeric) == .orderedDescending }
                     return ($0.versionDate ?? "") > ($1.versionDate ?? "")
                 }).first {
                     representatives.append(latest)
                 }
             }
-            
             let sorted = representatives.sorted { lhs, rhs in
                 switch sortOrder {
-                case .name:
-                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
-                case .date:
-                    let lDate = lhs.versionDate ?? ""
-                    let rDate = rhs.versionDate ?? ""
-                    return lDate > rDate
-                case .size:
-                    let lSize = lhs.size ?? 0
-                    let rSize = rhs.size ?? 0
-                    return lSize > rSize
+                case .name: return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+                case .date: return (lhs.versionDate ?? "") > (rhs.versionDate ?? "")
+                case .size: return (lhs.size ?? 0) > (rhs.size ?? 0)
                 }
             }
             return (grouped, sorted)
         }.value
-        
         self.allAppsByVariant = grouped
         self.displayApps = displayList
     }
     
-    // Updated to use the correct key logic
     func getVersions(for app: AppItem) -> [AppItem] {
         let key = AppStoreViewModel.generateGroupingKey(for: app, strict: self.strictGrouping)
         guard let list = allAppsByVariant[key] else { return [] }
-        
-        return list.sorted {
-            $0.version.compare($1.version, options: .numeric) == .orderedDescending
-        }
+        return list.sorted { $0.version.compare($1.version, options: .numeric) == .orderedDescending }
     }
 }
 
